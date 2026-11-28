@@ -1,5 +1,5 @@
 from sqlalchemy import JSON, ForeignKey, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.config.database import Base
 
@@ -16,3 +16,7 @@ class Run(Base):
     settings: Mapped[dict] = mapped_column(JSON)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error: Mapped[str | None] = mapped_column(Text)
+    dataset = relationship('Dataset', lazy='joined')
+
+    def dataset_rows(self) -> list[dict]:
+        return self.dataset.rows

@@ -39,6 +39,11 @@ docker compose up -d --no-build --wait
 | 查看结果 | `GET /api/runs/{id}` | 等待 `status` 为 `completed`，查看 `result.tables`，`failed` 时查看 `error` |
 | 签核 | `POST /api/runs/{id}/review` | 管理员提交 `{"decision":"approved","note":"已核对套件与搁置清单"}`，每次完成运行可签核一次 |
 | 下载正式 CSV | `GET /api/runs/{id}/export/{key}` | 签核通过后按表键下载 |
+| 盲拼补录 | `POST /api/runs/{id}/trials` | 逐件提交 `piece_id`、合并距离档位 `band_key` 与结果 `ok`/`broken`，同件同档只可补录一次 |
+| 整袋发料 | `POST /api/runs/{id}/dispense` | 传 `idempotency_key` 与拟发档位，过返工率闸门后从建议套件整袋发最多件；重试同键返回原单 |
+| 发料台账 | `GET /api/runs/{id}/dispense` | 列出该运行全部发料单（含被闸门拦下的 blocked 单） |
+| 盲拼发料台账 | `GET /api/runs/{id}/assembly` | 分档、补录、返工核算、发料单与余料整袋，按最新补录实时重算 |
+| 导出盲拼台账 CSV | `GET /api/runs/{id}/assembly/export/{key}` | 键为 `merge_bands`、`trial_records`、`rework_ledger`、`dispense_orders`、`remaining_bags` |
 
 | 表键 | 用途 |
 |---|---|
@@ -59,13 +64,14 @@ curl --fail-with-body -sS \
 
 ## 本地开发
 
-领域接口位于 `backend/src/domain/project.py`。`records.py` 校验台账和尺寸，`scaling.py` 冻结历史标尺，`ward.py` 建树，`cuts.py` 比选切树和套件，`reports.py` 生成导出。角色、运行状态、复核决定分别由 `Role`、`RunStatus`、`Decision` 定义于 `backend/src/constants/workflow.py`，用于鉴权、运行详情及签核。台账用途 `train`、`holdout`、`pending` 定义于领域 `settings.py`，由导入校验和计算入口共用。
+领域接口位于 `backend/src/domain/project.py`。`records.py` 校验台账和尺寸，`scaling.py` 冻结历史标尺，`ward.py` 建树，`cuts.py` 比选切树和套件，`reports.py` 生成导出，`assembly.py` 实现盲拼返工核算与整袋发料的纯规则（Ward 距离分档、每留出批一套、返工率闸门、整袋贪心）。角色、运行状态、复核决定、盲拼结果与发料状态分别由 `Role`、`RunStatus`、`Decision`、`TrialResult`、`DispenseStatus` 定义于 `backend/src/constants/workflow.py`，用于鉴权、运行详情、签核及发料。台账用途 `train`、`holdout`、`pending` 定义于领域 `settings.py`，由导入校验和计算入口共用；同处的 `BAND_EDGES` 固定合并距离分档边界，运行参数 `max_rework_ratio`（默认 0.25）是返工批占留出批的比例上限。
 
-在 `backend/` 安装 `requirements.txt` 并配置数据库、Redis 和令牌密钥后，可分别运行 `python -m uvicorn src.main:app --port 19437` 和 `python -m src.worker`。只验证算法时，从批次根目录执行以下命令。oracle 只依赖 Python 标准库与本项目领域模块。
+在 `backend/` 安装 `requirements.txt` 并配置数据库、Redis 和令牌密钥后，可分别运行 `python -m uvicorn src.main:app --port 19437` 和 `python -m src.worker`。领域规则、服务层（SQLite 内存库）和 HTTP 端到端测试不依赖外部服务，在 `backend/` 下直接运行：
 
 ```bash
-PYTHONPATH=projects/yangyang-marble-ward/backend \
-  python3 test-artifacts/yangyang-marble-ward/tests/oracle.py
+PYTHONPATH=. python3 -m unittest discover -s tests
 ```
 
-[CSV 示例、Ward 合并代价与交班剧本](BUSINESS.md)
+补录与发料都在事务内对运行行加行锁（`SELECT … FOR UPDATE`）串行化，先提交者生效；发料单带 `(run_id, idempotency_key)` 唯一约束，同键重试返回原单、不重复扣件。新表 `trial_records`、`dispense_orders`、`dispense_lines` 由启动时的 `bootstrap()` 自动创建。
+
+[CSV 示例、Ward 合并代价与交班剧本、盲拼返工与整袋发料规则](BUSINESS.md)

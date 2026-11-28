@@ -17,3 +17,13 @@ class RunStatus(StrEnum):
 class Decision(StrEnum):
     APPROVED = 'approved'
     REJECTED = 'rejected'
+
+
+class TrialResult(StrEnum):
+    OK = 'ok'
+    BROKEN = 'broken'
+
+
+class DispenseStatus(StrEnum):
+    ISSUED = 'issued'
+    BLOCKED = 'blocked'
